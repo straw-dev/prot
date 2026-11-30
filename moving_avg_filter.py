@@ -264,12 +264,51 @@ def plot_each(h_raw, h_f, peaks, raw_peaks, fps, title, ylabel, path):
     fig.savefig(path, dpi=150)
     return fig
 
+def save_peak_frames(video_path, peaks, out_dir, prefix):
+    import cv2
+    import mediapipe as mp
 
+    mp_pose = mp.solutions.pose
+    mp_draw = mp.solutions.drawing_utils
+    mp_style = mp.solutions.drawing_styles
+
+    targets = {int(p): i for i, p in enumerate(peaks, 1)}   # {프레임: 발차기 번호}
+    last = max(targets)
+    os.makedirs(out_dir, exist_ok=True)
+
+    cap = cv2.VideoCapture(video_path)
+    with mp_pose.Pose(static_image_mode=False, model_complexity=1,
+                      smooth_landmarks=False,
+                      min_detection_confidence=0.5,
+                      min_tracking_confidence=0.5) as pose:
+        idx = 0
+        while idx <= last:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            res = pose.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            if idx in targets:
+                n = targets[idx]
+                img = frame.copy()
+                if res.pose_landmarks:
+                    mp_draw.draw_landmarks(
+                        img, res.pose_landmarks, mp_pose.POSE_CONNECTIONS,
+                        landmark_drawing_spec=mp_style.get_default_pose_landmarks_style())
+                # cv2.putText는 한글이 깨지므로 영문으로 표기
+                cv2.putText(img, f"Peak {n} / Frame {idx + FRAME_OFFSET}", (20, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
+                name = f"{prefix}_최고점{n}({idx + FRAME_OFFSET}).png"
+                # 한글 경로에서도 저장되도록 imwrite 대신 imencode 사용
+                _, buf = cv2.imencode(".png", img)
+                buf.tofile(os.path.join(out_dir, name))
+            idx += 1
+    cap.release()
+    print(f"최고점 프레임 이미지 저장 완료 → {out_dir}")
 # ----------------------------------------------------------------------------
 # 전체 분석 흐름
 # ----------------------------------------------------------------------------
 def run_analysis(raw, vis, fps, out_dir, stem, foot_arg="auto", point="ANKLE",
-                 n_kicks=N_KICKS, show=True):
+                 n_kicks=N_KICKS, show=True, video_path=None):
     setup_korean_font()
     os.makedirs(out_dir, exist_ok=True)
 
@@ -291,6 +330,8 @@ def run_analysis(raw, vis, fps, out_dir, stem, foot_arg="auto", point="ANKLE",
     win = max(5, int(round(fps * 0.3)))
     raw_peaks = np.array([max(0, p - win) + int(np.argmax(h_raw[max(0, p - win):p + win + 1]))
                           for p in peaks])
+    if video_path:
+                save_peak_frames(video_path, peaks, os.path.join(out_dir, "최고점_프레임"), FILTER_NAME)
 
     # 표 (필터 적용 후 좌표 + 비교용 원본 좌표)
     table_f = build_table(filt, peaks, fps, FILTER_NAME, raw_peaks)
@@ -341,7 +382,7 @@ def main():
 
     raw, vis, fps = extract_landmarks(video)
     run_analysis(raw, vis, fps, out_dir, stem, a.foot,
-                 "ANKLE" if a.point == "ankle" else "FOOT_INDEX", a.kicks, not a.no_show)
+                 "ANKLE" if a.point == "ankle" else "FOOT_INDEX", a.kicks, not a.no_show, video_path=video)
 
 
 if __name__ == "__main__":
