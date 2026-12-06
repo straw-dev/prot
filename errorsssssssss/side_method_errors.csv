@@ -1,0 +1,3 @@
+﻿side,original_error,average_error,iqr_error,kalman_error
+Left,8.877,8.651,9.92,9.099
+Right,29.706,29.316,41.689,26.999
