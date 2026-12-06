@@ -321,6 +321,68 @@ def save_peak_frames(video_path, peaks, out_dir, prefix):
             idx += 1
     cap.release()
     print(f"최고점 프레임 이미지 저장 완료 → {out_dir}")
+    
+# ----------------------------------------------------------------------------
+# 왼쪽 발목 그래프 (오른쪽 발목과 비교해서 좌우 뒤바뀜 여부 확인용)
+#  1) 전체 구간: 왼쪽 발목 원본 vs 필터 적용 후 / 왼쪽 vs 오른쪽 발목(원본)
+#  2) 발차기별 확대: 최고점 주변에서 왼쪽·오른쪽 발목 비교
+# ----------------------------------------------------------------------------
+def plot_left_ankle(raw, filt, peaks, fps, base):
+    L, R = IDX["LEFT_ANKLE"], IDX["RIGHT_ANKLE"]
+    hL_raw = 1.0 - interp_nan(raw[:, L, 1])
+    hL_f = 1.0 - interp_nan(filt[:, L, 1])
+    hR_raw = 1.0 - interp_nan(raw[:, R, 1])
+    n = len(hL_raw)
+    x = np.arange(n) + FRAME_OFFSET
+    ylabel = "발목 높이 (1 - y)"
+
+    # ---- 1) 전체 구간 ----
+    fig1, (ax1, ax2) = plt.subplots(2, 1, figsize=(15, 9), sharex=True)
+    ax1.plot(x, hL_raw, color="gray", alpha=0.7, lw=1, label="왼쪽 발목 - 원본")
+    ax1.plot(x, hL_f, color=FILTER_COLOR, lw=2, label=f"왼쪽 발목 - {FILTER_NAME} 적용 후")
+    ax1.set_title(f"[{FILTER_NAME}] 왼쪽 발목 높이: 필터 적용 전/후")
+    ax2.plot(x, hL_raw, color="tab:orange", lw=1.3, label="왼쪽 발목 (원본)")
+    ax2.plot(x, hR_raw, color="dimgray", lw=1.3, label="오른쪽 발목 (원본)")
+    ax2.set_title("왼쪽 vs 오른쪽 발목 (원본) - 좌우 뒤바뀜 확인용")
+    for ax in (ax1, ax2):
+        for p in peaks:                       # 최고점 프레임 표시
+            ax.axvline(p + FRAME_OFFSET, color="red", ls=":", alpha=0.5)
+        ax.set_ylabel(ylabel)
+        ax.grid(alpha=0.3)
+        ax.legend(loc="upper right")
+    ax2.set_xlabel("프레임")
+    fig1.tight_layout()
+    fig1.savefig(base + "_그래프_왼발목.png", dpi=150)
+
+    # ---- 2) 발차기별 확대 ----
+    k = len(peaks)
+    ncols = min(k, 3)
+    nrows = int(np.ceil(k / ncols))
+    half = max(10, int(round(fps * 0.5)))
+    fig2, axes = plt.subplots(nrows, ncols, figsize=(5.2 * ncols, 4 * nrows), squeeze=False)
+    for i, p in enumerate(peaks):
+        ax = axes[i // ncols][i % ncols]
+        lo, hi = max(0, p - half), min(n, p + half + 1)
+        xs = np.arange(lo, hi) + FRAME_OFFSET
+        ax.plot(xs, hL_raw[lo:hi], color="tab:orange", lw=1.5, label="왼쪽 발목 (원본)")
+        ax.plot(xs, hR_raw[lo:hi], color="dimgray", lw=1.5, label="오른쪽 발목 (원본)")
+        ax.plot(xs, hL_f[lo:hi], color=FILTER_COLOR, lw=2, ls="--",
+                label=f"왼쪽 발목 ({FILTER_NAME})")
+        ax.axvline(p + FRAME_OFFSET, color="red", ls=":", alpha=0.6)
+        ax.set_title(f"최고점{i + 1} (프레임 {p + FRAME_OFFSET}) 주변", fontsize=10)
+        ax.set_xlabel("프레임")
+        ax.set_ylabel(ylabel)
+        ax.grid(alpha=0.3)
+        if i == 0:
+            ax.legend(loc="lower right", fontsize=8)
+    for j in range(k, nrows * ncols):
+        axes[j // ncols][j % ncols].axis("off")
+    fig2.suptitle(f"[{FILTER_NAME}] 발차기별 왼쪽/오른쪽 발목 비교", fontsize=13)
+    fig2.tight_layout()
+    fig2.savefig(base + "_그래프_왼발목_최고점별.png", dpi=150)
+    return fig1, fig2
+
+
 # ----------------------------------------------------------------------------
 # 전체 분석 흐름
 # ----------------------------------------------------------------------------
@@ -374,12 +436,15 @@ def run_analysis(raw, vis, fps, out_dir, stem, foot_arg="auto", point="ANKLE",
     t2 = f"[{FILTER_NAME}] 발차기별 최고점 비교 ({foot_label} {point_label})"
     fig1 = plot_overall(h_raw, h_f, peaks, raw_peaks, t1, ylabel, base + "_그래프_전체.png")
     fig2 = plot_each(h_raw, h_f, peaks, raw_peaks, fps, t2, ylabel, base + "_그래프_최고점별.png")
+    fig4, fig5 = plot_left_ankle(raw, filt, peaks, fps, base)
     print(f"\n저장 완료 → {out_dir}")
     if show:
         plt.show()
     else:
         plt.close(fig1)
         plt.close(fig2)
+        plt.close(fig4)
+        plt.close(fig5)
     return table_f
 
 
