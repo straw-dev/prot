@@ -7,7 +7,7 @@ FRAME_WIDTH = 1080
 FRAME_HEIGHT = 1920
 
 # 결과 파일
-output_file = "iqr_coordinates.csv"
+output_file = "original_coordinates.csv"
 
 # 영상 이름 자동 지정
 video_names = [
